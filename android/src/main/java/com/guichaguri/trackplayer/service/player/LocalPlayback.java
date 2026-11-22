@@ -526,9 +526,35 @@ public class LocalPlayback extends ExoPlayback<ExoPlayer> {
     }
 
     private void applyEqualizerLevels(float[] levels) {
-        for (short i = 0; i < Math.min(levels.length, equalizerNumBands); i++) {
-            short millibel = (short) Math.max(equalizerBandLevelRange[0], Math.min(equalizerBandLevelRange[1], Math.round(levels[i] * 100)));
+        if (equalizer == null || equalizerNumBands <= 0) {
+            pendingEqualizerLevels = levels;
+            return;
+        }
+        // 播放器 UI 是 10 段（31Hz ~ 16kHz，对数均匀分布），设备实际段数通常只有 5 段，
+        // 因此按中心频率做对数插值映射，而不是简单按下标截断。
+        for (short i = 0; i < equalizerNumBands; i++) {
+            int centerHz = Math.max(1, equalizer.getCenterFreq(i) / 1000);
+            float db = sampleBandLevel(levels, centerHz);
+            short millibel = (short) Math.max(equalizerBandLevelRange[0], Math.min(equalizerBandLevelRange[1], Math.round(db * 100)));
             equalizer.setBandLevel(i, millibel);
         }
+    }
+
+    /**
+     * 按对数频率在 UI 频段数组上采样，得到设备该中心频率对应的 dB 值。
+     */
+    private float sampleBandLevel(float[] levels, int centerHz) {
+        if (levels.length == 0) return 0;
+        if (levels.length == 1) return levels[0];
+        double minLog = Math.log(31.0);
+        double maxLog = Math.log(16000.0);
+        double x = (Math.log(centerHz) - minLog) / (maxLog - minLog);
+        if (x <= 0) return levels[0];
+        if (x >= 1) return levels[levels.length - 1];
+        double position = x * (levels.length - 1);
+        int lower = (int) Math.floor(position);
+        int upper = Math.min(levels.length - 1, lower + 1);
+        float fraction = (float) (position - lower);
+        return levels[lower] * (1 - fraction) + levels[upper] * fraction;
     }
 }

@@ -22,6 +22,11 @@ public class RNTrackPlayer: RCTEventEmitter {
     private var equalizerEnabled: Bool = false
     private var equalizerLevels: [Float] = []
     private var crossfadeDuration: Float = 0.0
+    // 用户设定的基础音量（淡入淡出过程中 player.volume 会围绕它变化）
+    private var baseVolume: Float = 1.0
+    // 记录播放速度，AVAudioPlayer 恢复播放时会被重置为 1，需要在 play 时重新应用
+    private var playbackRate: Float = 1.0
+    private var fadeTimer: Timer?
 
     // MARK: - Lifecycle Methods
 
@@ -413,24 +418,79 @@ public class RNTrackPlayer: RCTEventEmitter {
         }
     }
 
+    // MARK: - Fade Helpers
+
+    private func cancelFade() {
+        fadeTimer?.invalidate()
+        fadeTimer = nil
+    }
+
+    /**
+     音量斜坡实现淡入淡出。iOS 的 AVPlayer 不支持交叉淡化（两个音轨同时出声），
+     这里用「淡出 → 淡入」的方式近似实现，时长取设置里的淡入淡出过渡时长。
+     */
+    private func fadeVolume(to target: Float, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        cancelFade()
+        let safeDuration = min(max(duration, 0.05), 5.0)
+        let steps = max(1, Int(safeDuration * 20))
+        let start = player.volume
+        var step = 0
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: safeDuration / Double(steps), repeats: true) { [weak self] timer in
+            guard let self = self else {
+                timer.invalidate()
+                return
+            }
+            step += 1
+            let progress = Float(min(1.0, Double(step) / Double(steps)))
+            self.player.volume = start + (target - start) * progress
+            if step >= steps {
+                timer.invalidate()
+                self.fadeTimer = nil
+                self.player.volume = target
+                completion?()
+            }
+        }
+    }
+
     @objc(play:rejecter:)
     public func play(resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         print("Starting/Resuming playback")
         try? AVAudioSession.sharedInstance().setActive(true)
-        player.play()
+        if crossfadeDuration > 0 {
+            // 从静音开始淡入
+            player.volume = 0
+            player.play()
+            fadeVolume(to: baseVolume, duration: TimeInterval(crossfadeDuration))
+        } else {
+            player.volume = baseVolume
+            player.play()
+        }
+        // SwiftAudioEx / AVPlayer 恢复播放后会把速率重置为 1，这里重新应用用户设置
+        if playbackRate != 1.0 {
+            player.rate = playbackRate
+        }
         resolve(NSNull())
     }
 
     @objc(pause:rejecter:)
     public func pause(resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         print("Pausing playback")
-        player.pause()
+        if crossfadeDuration > 0 {
+            fadeVolume(to: 0, duration: TimeInterval(crossfadeDuration)) { [weak self] in
+                guard let self = self else { return }
+                self.player.pause()
+            }
+        } else {
+            player.pause()
+        }
         resolve(NSNull())
     }
 
     @objc(stop:rejecter:)
     public func stop(resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         print("Stopping playback")
+        cancelFade()
+        player.volume = baseVolume
         player.stop()
         resolve(NSNull())
     }
@@ -457,7 +517,11 @@ public class RNTrackPlayer: RCTEventEmitter {
     @objc(setVolume:resolver:rejecter:)
     public func setVolume(level: Float, resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         print("Setting volume to \(level)")
-        player.volume = level
+        baseVolume = level
+        // 淡入淡出过程中不要打断斜坡，等斜坡结束后会停在 baseVolume
+        if fadeTimer == nil {
+            player.volume = level
+        }
         resolve(NSNull())
     }
 
@@ -470,6 +534,7 @@ public class RNTrackPlayer: RCTEventEmitter {
     @objc(setRate:resolver:rejecter:)
     public func setRate(rate: Float, resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         print("Setting rate to \(rate)")
+        playbackRate = rate
         player.rate = rate
         resolve(NSNull())
     }
@@ -513,6 +578,10 @@ public class RNTrackPlayer: RCTEventEmitter {
     @objc(setCrossfadeDuration:resolver:rejecter:)
     public func setCrossfadeDuration(seconds: Float, resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         crossfadeDuration = seconds
+        if seconds <= 0 {
+            cancelFade()
+            player.volume = baseVolume
+        }
         resolve(NSNull())
     }
 
