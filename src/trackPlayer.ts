@@ -260,19 +260,26 @@ async function getCurrentTrack(): Promise<number> {
   return TrackPlayer.getCurrentTrack()
 }
 
+// Android 原生返回毫秒，iOS 原生(AVFoundation)返回的就是秒。
+// 原来这里对所有平台统一 /1000，导致 iOS 上 duration/position/buffered 全部变成真实值的 1‰，
+// 表现为时长显示 0s、进度不走、seek 后立刻"播放完毕"。
+function toSeconds(value: number): number {
+  return Platform.OS === 'android' ? value / 1000 : value
+}
+
 async function getDuration(): Promise<number> {
   if (!isSetupedPlayer) return Promise.resolve(0)
-  return (await TrackPlayer.getDuration()) / 1000
+  return toSeconds(await TrackPlayer.getDuration())
 }
 
 async function getBufferedPosition(): Promise<number> {
   if (!isSetupedPlayer) return Promise.resolve(0)
-  return (await TrackPlayer.getBufferedPosition()) / 1000
+  return toSeconds(await TrackPlayer.getBufferedPosition())
 }
 
 async function getPosition(): Promise<number> {
   if (!isSetupedPlayer) return Promise.resolve(0)
-  return (await TrackPlayer.getPosition()) / 1000
+  return toSeconds(await TrackPlayer.getPosition())
 }
 
 async function getState(): Promise<State> {

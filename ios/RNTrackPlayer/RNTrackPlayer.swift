@@ -344,12 +344,23 @@ public class RNTrackPlayer: RCTEventEmitter {
         var index: Int = 0
         if (trackIndex.intValue > player.items.count) {
             reject("index_out_of_bounds", "The track index is out of bounds", nil)
+            return
         } else if trackIndex.intValue == -1 { // -1 means no index was passed and therefore should be inserted at the end.
             index = player.items.count
-            try? player.add(items: tracks, playWhenReady: false)
+            do {
+                try player.add(items: tracks, playWhenReady: false)
+            } catch {
+                reject("add_failed", error.localizedDescription, error)
+                return
+            }
         } else {
             index = trackIndex.intValue
-            try? player.add(items: tracks, at: trackIndex.intValue)
+            do {
+                try player.add(items: tracks, at: trackIndex.intValue)
+            } catch {
+                reject("add_failed", error.localizedDescription, error)
+                return
+            }
         }
         resolve(index)
     }
@@ -358,7 +369,9 @@ public class RNTrackPlayer: RCTEventEmitter {
     public func remove(tracks indexes: [Int], resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         print("Removing tracks:", indexes)
 
-        for index in indexes {
+        // 从大到小删：先用大索引，避免删除后索引整体前移导致删错项/漏删
+        // （QueueManager.removeItem 在删除当前项之前的元素时会自动把 currentIndex -1）
+        for index in indexes.sorted(by: >) {
             // we do not allow removal of the current item
             if index == player.currentIndex { continue }
             try? player.removeItem(at: index)
@@ -381,9 +394,20 @@ public class RNTrackPlayer: RCTEventEmitter {
             return
         }
 
+        // SwiftAudioEx 的 jump(to:) 不允许跳到当前项（会抛 QueueError.invalidIndex），
+        // 队列为空时 add 之后第一首已经是 currentItem，这里直接视为成功
+        if (trackIndex.intValue == player.currentIndex) {
+            resolve(NSNull())
+            return
+        }
+
         print("Skipping to track:", trackIndex)
-        try? player.jumpToItem(atIndex: trackIndex.intValue, playWhenReady: player.playerState == .playing)
-        resolve(NSNull())
+        do {
+            try player.jumpToItem(atIndex: trackIndex.intValue, playWhenReady: player.playerState == .playing)
+            resolve(NSNull())
+        } catch {
+            reject("skip_failed", error.localizedDescription, error)
+        }
     }
 
     @objc(skipToNext:rejecter:)
@@ -797,9 +821,12 @@ public class RNTrackPlayer: RCTEventEmitter {
         if let nextIndex = nextIndex { dictionary["nextTrack"] = nextIndex }
 
         // Load isLiveStream option for track
+        // 注意：SwiftAudioEx 的 Event.emit 是异步派发（后台队列），handler 执行时队列可能已被
+        // remove()/stop() 改动，nextIndex 可能越界，必须做边界检查，否则 Index out of range 崩溃
         var isTrackLiveStream = false
-        if let nextIndex = nextIndex {
-            let track = player.items[nextIndex]
+        let items = player.items
+        if let nextIndex = nextIndex, items.indices.contains(nextIndex) {
+            let track = items[nextIndex]
             isTrackLiveStream = (track as? Track)?.isLiveStream ?? false
         }
 
