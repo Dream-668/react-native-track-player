@@ -148,7 +148,11 @@ function updateNowPlayingMetadata(metadata: NowPlayingMetadata, playing: boolean
   // Resolve the artwork URL
   metadata.artwork = resolveImportedPath(metadata.artwork)
 
-  return TrackPlayer.updateNowPlayingMetadata(metadata, playing)
+  // iOS 原生模块只接收 metadata 一个参数（Android 需要 metadata + playing）
+  // 多传参数会触发 “updateNowPlayingMetadata was called with 2 arguments but expects 1”
+  return Platform.OS === 'ios'
+    ? TrackPlayer.updateNowPlayingMetadata(metadata)
+    : TrackPlayer.updateNowPlayingMetadata(metadata, playing)
 }
 
 async function updateNowPlayingTitles(duration: number, title: string, artist: string, album: string): Promise<void> {

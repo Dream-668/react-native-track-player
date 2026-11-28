@@ -688,11 +688,13 @@ public class RNTrackPlayer: RCTEventEmitter {
     @objc(clearNowPlayingMetadata:rejecter:)
     public func clearNowPlayingMetadata(resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         player.nowPlayingInfoController.clear()
+        resolve(NSNull())
     }
 
     @objc(updateNowPlayingMetadata:resolver:rejecter:)
     public func updateNowPlayingMetadata(metadata: [String: Any], resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         Metadata.update(for: player, with: metadata)
+        resolve(NSNull())
     }
 
     // MARK: - QueuedAudioPlayer Event Handlers
