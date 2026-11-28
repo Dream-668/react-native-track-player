@@ -715,8 +715,11 @@ public class RNTrackPlayer: RCTEventEmitter {
         resolve(NSNull())
     }
 
-    @objc(updateNowPlayingMetadata:resolver:rejecter:)
-    public func updateNowPlayingMetadata(metadata: [String: Any], resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
+    @objc(updateNowPlayingMetadata:playing:resolver:rejecter:)
+    public func updateNowPlayingMetadata(metadata: [String: Any], playing: Bool, resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
+        // 签名与 Android 对齐（Android 需要 playing 决定通知栏状态），
+        // iOS 的播放状态由 AVPlayer 自己同步到控制中心 / 锁屏，这里用不到
+        _ = playing
         Metadata.update(for: player, with: metadata)
         resolve(NSNull())
     }
