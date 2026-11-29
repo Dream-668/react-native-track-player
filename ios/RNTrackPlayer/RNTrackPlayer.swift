@@ -637,7 +637,12 @@ public class RNTrackPlayer: RCTEventEmitter {
     @objc(updateNowPlayingTitles:title:artist:album:resolver:rejecter:)
     public func updateNowPlayingTitles(duration: Double, title: String, artist: String, album: String, resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
         var metadata: [String: Any] = [:]
-        metadata["duration"] = duration
+        // JS 侧传入的 duration 单位是毫秒（与 Android 的 METADATA_KEY_DURATION 一致），
+        // 而 iOS 的 MPMediaItemPropertyPlaybackDuration 要求秒，这里必须换算，
+        // 否则 3:58 的歌曲会被通知栏 / 控制中心显示成 66:22:53。<= 0 表示时长未知，交给播放器自己维护。
+        if duration > 0 {
+            metadata["duration"] = duration / 1000
+        }
         metadata["title"] = title
         metadata["artist"] = artist
         metadata["album"] = album
